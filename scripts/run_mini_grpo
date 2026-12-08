@@ -1,3 +1,4 @@
+import argparse
 import json
 import random
 
@@ -19,12 +20,20 @@ PROMPTS = ["[Chorus]\n", "[Verse 1]\n", "[Verse 2]\n", "[Hook]\n"]
 EVAL_SAMPLES_PER_PROMPT = 8
 LEARNING_RATE = 5e-5
 GRPO_STEPS = 40
-OUTPUT_DIR = PROJECT_ROOT / "models" / "weird-ai-final"
 
 OUTPUT_DIR = PROJECT_ROOT / "models" / "weird-ai-final"
 NUM_LAYERS = 4
 NUM_ROLLOUTS = 8              # group size: rollouts compared against each other
 
+GRPO_STATE_PATH = PROJECT_ROOT / "models" / "grpo-checkpoint" / "grpo_state.pt"
+METADATA_PATH = OUTPUT_DIR / "training_metadata.json"
+MEASURE_SEED = 42      # never changes, so before/after is a fair comparison
+TRAIN_SEED = 123       # base seed for rollouts; shifted every run (Part 5)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--fresh", action="store_true",
+                    help="ignore saved GRPO progress and start from the Lesson 5 model")
+args = parser.parse_args()
 print("Starting training...")
 
 text = SAMPLE_LYRICS_FILE.read_text(encoding="utf-8")
@@ -35,9 +44,21 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = WeirdAIModel(vocab_size=vocab_size)
 
 checkpoint = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=False)
-model.load_state_dict(checkpoint["model_state_dict"])
+
+resume = GRPO_STATE_PATH.exists() and not args.fresh
+
+if resume:
+    grpo_state = torch.load(GRPO_STATE_PATH, map_location=device, weights_only=False)
+    model.load_state_dict(grpo_state["model_state_dict"])
+    print(f"Resuming from {GRPO_STATE_PATH} ({grpo_state['total_steps']} GRPO steps so far)")
+else:
+    checkpoint = torch.load(CHECKPOINT_PATH, map_location=device, weights_only=False)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    print("Starting fresh from the Lesson 5 pretrained model")
+
 model.to(device)
 model.eval()
+
 
 def generate(prompt, temperature=1.0, top_p=None, max_new_tokens=MAX_NEW_TOKENS):
     ids = torch.tensor(tokenizer.encode(prompt), dtype=torch.long).unsqueeze(0).to(device)
@@ -76,9 +97,12 @@ def completion_logprob(prompt, completion):
     token_lp = logprobs.gather(dim=-1, index=targets.unsqueeze(-1)).squeeze(-1)
     return token_lp[:, -n_completion:].mean()
 
+
+
+
 #compare before and after gpro
 def measure(label):
-    torch.manual_seed(42)
+    torch.manual_seed(MEASURE_SEED)
     scores, examples = [], {}
     for prompt in PROMPTS:
         for i in range(EVAL_SAMPLES_PER_PROMPT):
@@ -92,11 +116,33 @@ def measure(label):
             print(f"Prompt: {prompt[0].strip()} | Completion: {completion[0]} | Score: {completion[1]:.4f}")
     return avg
 
+metadata = {}
+if METADATA_PATH.exists() and not args.fresh:
+    metadata = json.loads(METADATA_PATH.read_text())
+
+history = metadata.setdefault("history", [])
+run_number = len(history) + 1
+print(f"This is GRPO run #{run_number}")
+
 before = measure("Before GRPO")
 
+# only set the first time, so it always means "the original Lesson 5 model"
+metadata.setdefault("baseline_reward", before)
+
 optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
-random.seed(42)
-torch.manual_seed(42)
+total_steps = 0
+
+if resume:
+    optimizer.load_state_dict(grpo_state["optimizer_state_dict"])
+    total_steps = grpo_state["total_steps"]
+    # load_state_dict also restores the OLD learning rate, so force the current one
+    for group in optimizer.param_groups:
+        group["lr"] = LEARNING_RATE
+
+train_seed = TRAIN_SEED + run_number * 1000   # new rollouts every run
+random.seed(train_seed)
+torch.manual_seed(train_seed)
+
 step_rewards = []
 for step in range(1, GRPO_STEPS + 1):
     prompt = random.choice(PROMPTS)
@@ -122,20 +168,54 @@ for step in range(1, GRPO_STEPS + 1):
 after = measure("AFTER GRPO")
 print(f"\nAverage reward: before {before:.4f} -> after {after:.4f} ({after - before:+.4f})")
 
-#Save deployment
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-torch.save(model.state_dict(), OUTPUT_DIR / "model_state.pt")
-(OUTPUT_DIR / "model_config.json").write_text(json.dumps(
-    {"vocab_size": vocab_size, "num_layers": NUM_LAYERS, "context_length": CONTEXT_LENGTH},
-    indent=4))
-(OUTPUT_DIR / "character_tokenizer.json").write_text(
-    json.dumps({"chars": tokenizer.chars}, ensure_ascii=False), encoding="utf-8")
-(OUTPUT_DIR / "training_metadata.json").write_text(json.dumps({
-    "model_name": "Weird AI",
-    "training_stage": "Mini-GRPO",
-    "course": "Artificial Intelligence Engineering",
-    "grpo_steps": GRPO_STEPS,
+improved = after >= before
+if improved:
+    total_steps += GRPO_STEPS
+
+history.append({
+    "run": run_number,
+    "train_seed": train_seed,
+    "steps": GRPO_STEPS,
+    "learning_rate": LEARNING_RATE,
     "reward_before": before,
     "reward_after": after,
-}, indent=4))
-print(f"Saved deployment package to {OUTPUT_DIR}")
+    "saved": improved,
+})
+
+metadata.update({
+    "model_name": "Weird AI",
+    "training_stage": "Mini-GRPO",
+    "developer": "Your Name",
+    "course": "Artificial Intelligence Engineering",
+    "total_grpo_steps": total_steps,
+    "current_reward": after if improved else metadata.get("current_reward", metadata["baseline_reward"]),
+})
+
+print(f"Baseline (Lesson 5): {metadata['baseline_reward']:.4f} | "
+      f"this run: {before:.4f} -> {after:.4f} | improved: {improved}")
+
+
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+if improved:
+    # 1) resume file: model + optimizer + step count
+    GRPO_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "total_steps": total_steps,
+    }, GRPO_STATE_PATH)
+
+    # 2) deployment package for the Gradio app
+    torch.save(model.state_dict(), OUTPUT_DIR / "model_state.pt")
+    (OUTPUT_DIR / "model_config.json").write_text(json.dumps(
+        {"vocab_size": vocab_size, "num_layers": NUM_LAYERS, "context_length": CONTEXT_LENGTH},
+        indent=4))
+    (OUTPUT_DIR / "character_tokenizer.json").write_text(
+        json.dumps({"chars": tokenizer.chars}, ensure_ascii=False), encoding="utf-8")
+    print(f"Improved: saved to {GRPO_STATE_PATH} and {OUTPUT_DIR}")
+else:
+    print("No improvement: kept the previous model, nothing overwritten")
+
+# always save the metadata, so failed runs show up in the history too
+METADATA_PATH.write_text(json.dumps(metadata, indent=4))

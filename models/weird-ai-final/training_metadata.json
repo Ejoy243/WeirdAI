@@ -1,8 +1,38 @@
 {
+    "history": [
+        {
+            "run": 1,
+            "train_seed": 1123,
+            "steps": 40,
+            "learning_rate": 5e-05,
+            "reward_before": 0.34902764694544586,
+            "reward_after": 0.35942395903918894,
+            "saved": true
+        },
+        {
+            "run": 2,
+            "train_seed": 2123,
+            "steps": 40,
+            "learning_rate": 5e-05,
+            "reward_before": 0.35942395903918894,
+            "reward_after": 0.3896735595611517,
+            "saved": true
+        },
+        {
+            "run": 3,
+            "train_seed": 3123,
+            "steps": 40,
+            "learning_rate": 5e-05,
+            "reward_before": 0.3896735595611517,
+            "reward_after": 0.4100932836216757,
+            "saved": true
+        }
+    ],
+    "baseline_reward": 0.34902764694544586,
     "model_name": "Weird AI",
     "training_stage": "Mini-GRPO",
+    "developer": "Your Name",
     "course": "Artificial Intelligence Engineering",
-    "grpo_steps": 40,
-    "reward_before": 0.34902764694544586,
-    "reward_after": 0.39675421383079273
+    "total_grpo_steps": 120,
+    "current_reward": 0.4100932836216757
 }
