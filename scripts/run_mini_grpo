@@ -1,0 +1,141 @@
+import json
+import random
+
+import torch
+from torch.utils.data import DataLoader, Subset
+
+from weird_ai.evaluate import evaluate_parody
+from weird_ai.model import WeirdAIModel
+from weird_ai.tokenizer import SimpleCharacterTokenizer
+from weird_ai.config import PROJECT_ROOT, SAMPLE_LYRICS_FILE
+from weird_ai.dataset import LyricsDataset
+from weird_ai.trainer import train_model_simple, save_checkpoint
+from weird_ai.grpo import mini_grpo_update, summarize_mini_grpo_result
+
+CONTEXT_LENGTH = 128   
+CHECKPOINT_PATH = PROJECT_ROOT / "models" / "lesson-05-pretrained" / "checkpoint.pt"
+MAX_NEW_TOKENS = 100
+PROMPTS = ["[Chorus]\n", "[Verse 1]\n", "[Verse 2]\n", "[Hook]\n"]
+EVAL_SAMPLES_PER_PROMPT = 8
+LEARNING_RATE = 5e-5
+GRPO_STEPS = 40
+OUTPUT_DIR = PROJECT_ROOT / "models" / "weird-ai-final"
+
+OUTPUT_DIR = PROJECT_ROOT / "models" / "weird-ai-final"
+NUM_LAYERS = 4
+NUM_ROLLOUTS = 8              # group size: rollouts compared against each other
+
+print("Starting training...")
+
+text = SAMPLE_LYRICS_FILE.read_text(encoding="utf-8")
+tokenizer = SimpleCharacterTokenizer(text)
+
+vocab_size = len(tokenizer.stoi)
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+model = WeirdAIModel(vocab_size=vocab_size)
+
+checkpoint = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+model.load_state_dict(checkpoint["model_state_dict"])
+model.to(device)
+model.eval()
+
+def generate(prompt, temperature=1.0, top_p=None, max_new_tokens=MAX_NEW_TOKENS):
+    ids = torch.tensor(tokenizer.encode(prompt), dtype=torch.long).unsqueeze(0).to(device)
+    new_ids= []
+    with torch.no_grad():
+        for _ in range(max_new_tokens):
+            logits = model(ids)
+            logits = logits[:, -1, :] / temperature
+            if top_p is not None:
+                sorted_logits, sorted_indices = torch.sort(logits, descending=True)
+                cumulative_probs = torch.cumsum(torch.softmax(sorted_logits, dim=-1), dim=-1)
+                sorted_indices_to_remove = cumulative_probs > top_p
+                sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
+                sorted_indices_to_remove[..., 0] = 0
+                indices_to_remove = sorted_indices[sorted_indices_to_remove]
+                logits[0, indices_to_remove] = float('-inf')
+            probs = torch.softmax(logits, dim=-1)
+            next_token_id = torch.multinomial(probs, num_samples=1)
+            new_ids.append(next_token_id.item())
+            ids = torch.cat([ids, next_token_id], dim=1)
+    return tokenizer.decode(new_ids)
+
+def evaluate(completion):
+    return evaluate_parody(completion, target_line_count=4)
+
+def completion_logprob(prompt, completion):
+    prompt_ids = tokenizer.encode(prompt)
+    completion_ids = tokenizer.encode(completion)
+    all_ids = (prompt_ids + completion_ids)[-(CONTEXT_LENGTH + 1):]
+    n_completion = min(len(completion_ids), len(all_ids) - 1)
+
+    ids = torch.tensor([all_ids], device=device)
+    inputs, targets = ids[:,:-1], ids[:, 1:]
+    logits = model(inputs)
+    logprobs = torch.log_softmax(logits, dim=-1)
+    token_lp = logprobs.gather(dim=-1, index=targets.unsqueeze(-1)).squeeze(-1)
+    return token_lp[:, -n_completion:].mean()
+
+#compare before and after gpro
+def measure(label):
+    torch.manual_seed(42)
+    scores, examples = [], {}
+    for prompt in PROMPTS:
+        for i in range(EVAL_SAMPLES_PER_PROMPT):
+            completion = generate(prompt)
+            score = evaluate(completion)["overall_score"]
+            scores.append(score)
+            examples[(prompt, i)] = (completion, score)
+        avg = sum(scores) / len(scores)
+        print(f"{label} - Prompt: {prompt.strip()} | Average Score: {avg:.4f}")
+        for prompt, completion in examples.items():
+            print(f"Prompt: {prompt[0].strip()} | Completion: {completion[0]} | Score: {completion[1]:.4f}")
+    return avg
+
+before = measure("Before GRPO")
+
+optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE)
+random.seed(42)
+torch.manual_seed(42)
+step_rewards = []
+for step in range(1, GRPO_STEPS + 1):
+    prompt = random.choice(PROMPTS)
+    result = mini_grpo_update(
+        prompt=prompt,
+        model=model,
+        optimizer=optimizer,
+        generation_func=generate,
+        evaluation_func=evaluate,
+        logprob_func=completion_logprob,
+        num_rollouts=8,
+        temperature=1.0,
+        max_new_tokens=MAX_NEW_TOKENS,
+        normalize_advantages=True,
+        gradient_clip_norm=1.0,
+    )
+    step_rewards.append(result.reward_average)
+    print(f"step {step:3d} | prompt {prompt.strip():10s} | loss {result.loss:+.4f} "
+          f"| avg reward {result.reward_average:.4f}")
+    if step == GRPO_STEPS:
+        print("\nLast update in detail:\n" + summarize_mini_grpo_result(result))
+
+after = measure("AFTER GRPO")
+print(f"\nAverage reward: before {before:.4f} -> after {after:.4f} ({after - before:+.4f})")
+
+#Save deployment
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+torch.save(model.state_dict(), OUTPUT_DIR / "model_state.pt")
+(OUTPUT_DIR / "model_config.json").write_text(json.dumps(
+    {"vocab_size": vocab_size, "num_layers": NUM_LAYERS, "context_length": CONTEXT_LENGTH},
+    indent=4))
+(OUTPUT_DIR / "character_tokenizer.json").write_text(
+    json.dumps({"chars": tokenizer.chars}, ensure_ascii=False), encoding="utf-8")
+(OUTPUT_DIR / "training_metadata.json").write_text(json.dumps({
+    "model_name": "Weird AI",
+    "training_stage": "Mini-GRPO",
+    "course": "Artificial Intelligence Engineering",
+    "grpo_steps": GRPO_STEPS,
+    "reward_before": before,
+    "reward_after": after,
+}, indent=4))
+print(f"Saved deployment package to {OUTPUT_DIR}")

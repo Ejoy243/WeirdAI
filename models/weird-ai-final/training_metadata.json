@@ -1,0 +1,8 @@
+{
+    "model_name": "Weird AI",
+    "training_stage": "Mini-GRPO",
+    "course": "Artificial Intelligence Engineering",
+    "grpo_steps": 40,
+    "reward_before": 0.34902764694544586,
+    "reward_after": 0.39675421383079273
+}
