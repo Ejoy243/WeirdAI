@@ -26,6 +26,15 @@
             "reward_before": 0.3896735595611517,
             "reward_after": 0.4100932836216757,
             "saved": true
+        },
+        {
+            "run": 4,
+            "train_seed": 4123,
+            "steps": 40,
+            "learning_rate": 5e-05,
+            "reward_before": 0.4120781302618844,
+            "reward_after": 0.5406723064298897,
+            "saved": true
         }
     ],
     "baseline_reward": 0.34902764694544586,
@@ -33,6 +42,6 @@
     "training_stage": "Mini-GRPO",
     "developer": "Your Name",
     "course": "Artificial Intelligence Engineering",
-    "total_grpo_steps": 120,
-    "current_reward": 0.4100932836216757
+    "total_grpo_steps": 160,
+    "current_reward": 0.5406723064298897
 }
