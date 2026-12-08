@@ -7,7 +7,8 @@ from weird_ai.config import PROJECT_ROOT, SAMPLE_LYRICS_FILE
 from weird_ai.dataset import LyricsDataset
 from weird_ai.trainer import train_model_simple, save_checkpoint
 
-CONTEXT_LENGTH = 128   
+CONTEXT_LENGTH = 512   # must match what run_mini_grpo.py and the app use
+STRIDE = 128           # window start spacing; smaller than CONTEXT_LENGTH = overlapping windows, more training steps
 CHECKPOINT_PATH = PROJECT_ROOT / "models" / "lesson-05-pretrained" / "checkpoint.pt"
 
 def main():
@@ -18,14 +19,14 @@ def main():
 
     vocab_size = len(tokenizer.stoi)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = WeirdAIModel(vocab_size=vocab_size)
+    model = WeirdAIModel(vocab_size=vocab_size, context_length=CONTEXT_LENGTH)
 
     split_idx = int(0.90 * len(text))
     train_data = LyricsDataset(tokenizer.encode(text[:split_idx]), CONTEXT_LENGTH)
     val_data = LyricsDataset(tokenizer.encode(text[split_idx:]), CONTEXT_LENGTH)
 
-    train_data = Subset(train_data, range(0, len(train_data), CONTEXT_LENGTH))
-    val_data = Subset(val_data, range(0, len(val_data), CONTEXT_LENGTH))
+    train_data = Subset(train_data, range(0, len(train_data), STRIDE))
+    val_data = Subset(val_data, range(0, len(val_data), STRIDE))
 
     torch.manual_seed(123)
     train_loader = DataLoader(train_data, batch_size=16, shuffle=True, drop_last=True)

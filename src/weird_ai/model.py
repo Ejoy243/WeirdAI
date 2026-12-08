@@ -4,25 +4,24 @@ from weird_ai.transformer import TransformerBlock
 from weird_ai.layer_norm import LayerNorm
 
 class WeirdAIModel(nn.Module):
-    def __init__(self, vocab_size, num_layers = 4):
+    def __init__(self, vocab_size, num_layers=4, context_length=128, emb_dim=128, num_heads=4):
         super().__init__()
 
-        # TODO:
-        # Create embeddings
-        # Create attention layers
-        # Create output head
+        # context_length sets how many positions the model can see.
+        # Defaults match the original 128-character checkpoints so they still load.
+        self.context_length = context_length
 
-        self.tok_emb = nn.Embedding(vocab_size, 128)
-        self.pos_emb = nn.Embedding(128, 128)
+        self.tok_emb = nn.Embedding(vocab_size, emb_dim)
+        self.pos_emb = nn.Embedding(context_length, emb_dim)
         self.drop = nn.Dropout(0.1)
 
         self.blocks = nn.Sequential(*[
-            TransformerBlock(128, 128, 4, 0.1)
+            TransformerBlock(emb_dim, context_length, num_heads, 0.1)
             for _ in range(num_layers)
         ])
 
-        self.final_norm = LayerNorm(128)
-        self.out_head = nn.Linear(128, vocab_size, bias=False)
+        self.final_norm = LayerNorm(emb_dim)
+        self.out_head = nn.Linear(emb_dim, vocab_size, bias=False)
 
 
 

@@ -10,7 +10,7 @@ from weird_ai.tokenizer import SimpleCharacterTokenizer
 from weird_ai.config import PROJECT_ROOT, SAMPLE_LYRICS_FILE
 from weird_ai.grpo import mini_grpo_update, summarize_mini_grpo_result
 
-CONTEXT_LENGTH = 128   
+CONTEXT_LENGTH = 512   # must match train_model.py (the pretrained checkpoint)
 CHECKPOINT_PATH = PROJECT_ROOT / "models" / "lesson-05-pretrained" / "checkpoint.pt"
 MAX_NEW_TOKENS = 100
 PROMPTS = ["[Chorus]\n", "[Verse 1]\n", "[Verse 2]\n", "[Hook]\n"]
@@ -38,16 +38,26 @@ tokenizer = SimpleCharacterTokenizer(text)
 
 vocab_size = len(tokenizer.stoi)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = WeirdAIModel(vocab_size=vocab_size)
+model = WeirdAIModel(vocab_size=vocab_size, context_length=CONTEXT_LENGTH)
+
+def check_context_length(state_dict, source):
+    saved = state_dict["pos_emb.weight"].shape[0]
+    if saved != CONTEXT_LENGTH:
+        raise SystemExit(
+            f"{source} was trained with context_length={saved}, but CONTEXT_LENGTH={CONTEXT_LENGTH}. "
+            "Retrain with scripts/train_model.py at the same CONTEXT_LENGTH, then run this with --fresh."
+        )
 
 resume = GRPO_STATE_PATH.exists() and not args.fresh
 
 if resume:
     grpo_state = torch.load(GRPO_STATE_PATH, map_location=device, weights_only=False)
+    check_context_length(grpo_state["model_state_dict"], "grpo_state")
     model.load_state_dict(grpo_state["model_state_dict"])
     print(f"Resuming from {GRPO_STATE_PATH} ({grpo_state['total_steps']} GRPO steps so far)")
 else:
     checkpoint = torch.load(CHECKPOINT_PATH, map_location=device, weights_only=False)
+    check_context_length(checkpoint["model_state_dict"], "checkpoint")
     model.load_state_dict(checkpoint["model_state_dict"])
     print("Starting fresh from the Lesson 5 pretrained model")
 
@@ -60,7 +70,7 @@ def generate(prompt, temperature=1.0, top_p=None, max_new_tokens=MAX_NEW_TOKENS)
     new_ids= []
     with torch.no_grad():
         for _ in range(max_new_tokens):
-            logits = model(ids)
+            logits = model(ids[:, -CONTEXT_LENGTH:])
             logits = logits[:, -1, :] / temperature
             if top_p is not None:
                 sorted_logits, sorted_indices = torch.sort(logits, descending=True)

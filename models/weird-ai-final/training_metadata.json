@@ -5,8 +5,8 @@
             "train_seed": 1123,
             "steps": 40,
             "learning_rate": 5e-05,
-            "reward_before": 0.34902764694544586,
-            "reward_after": 0.35942395903918894,
+            "reward_before": 0.31783283492519465,
+            "reward_after": 0.44739231887416997,
             "saved": true
         },
         {
@@ -14,41 +14,16 @@
             "train_seed": 2123,
             "steps": 40,
             "learning_rate": 5e-05,
-            "reward_before": 0.35942395903918894,
-            "reward_after": 0.3896735595611517,
-            "saved": true
-        },
-        {
-            "run": 3,
-            "train_seed": 3123,
-            "steps": 40,
-            "learning_rate": 5e-05,
-            "reward_before": 0.3896735595611517,
-            "reward_after": 0.4100932836216757,
-            "saved": true
-        },
-        {
-            "run": 4,
-            "train_seed": 4123,
-            "steps": 40,
-            "learning_rate": 5e-05,
-            "reward_before": 0.4120781302618844,
-            "reward_after": 0.5406723064298897,
-            "saved": true
-        },
-        {
-            "run": 5,
-            "train_seed": 5123,
-            "steps": 40,
-            "learning_rate": 5e-05,
-            "reward_before": 0.5406723064298897,
-            "reward_after": 0.8726409836005413,
+            "reward_before": 0.44253141166146787,
+            "reward_after": 0.45255430065075963,
             "saved": true
         }
     ],
-    "baseline_reward": 0.34902764694544586,
+    "baseline_reward": 0.31783283492519465,
     "model_name": "Weird AI",
     "training_stage": "Mini-GRPO",
-    "total_grpo_steps": 200,
-    "current_reward": 0.8726409836005413
+    "developer": "Your Name",
+    "course": "Artificial Intelligence Engineering",
+    "total_grpo_steps": 80,
+    "current_reward": 0.45255430065075963
 }

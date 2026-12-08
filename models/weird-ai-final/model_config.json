@@ -1,5 +1,5 @@
 {
     "vocab_size": 681,
     "num_layers": 4,
-    "context_length": 128
+    "context_length": 512
 }
