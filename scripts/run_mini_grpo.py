@@ -3,14 +3,11 @@ import json
 import random
 
 import torch
-from torch.utils.data import DataLoader, Subset
 
 from weird_ai.evaluate import evaluate_parody
 from weird_ai.model import WeirdAIModel
 from weird_ai.tokenizer import SimpleCharacterTokenizer
 from weird_ai.config import PROJECT_ROOT, SAMPLE_LYRICS_FILE
-from weird_ai.dataset import LyricsDataset
-from weird_ai.trainer import train_model_simple, save_checkpoint
 from weird_ai.grpo import mini_grpo_update, summarize_mini_grpo_result
 
 CONTEXT_LENGTH = 128   
@@ -42,8 +39,6 @@ tokenizer = SimpleCharacterTokenizer(text)
 vocab_size = len(tokenizer.stoi)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = WeirdAIModel(vocab_size=vocab_size)
-
-checkpoint = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=False)
 
 resume = GRPO_STATE_PATH.exists() and not args.fresh
 
@@ -115,10 +110,10 @@ def measure(label):
             score = evaluate(completion)["overall_score"]
             scores.append(score)
             examples[(prompt, i)] = (completion, score)
-        avg = sum(scores) / len(scores)
-        print(f"{label} - Prompt: {prompt.strip()} | Average Score: {avg:.4f}")
-        for prompt, completion in examples.items():
-            print(f"Prompt: {prompt[0].strip()} | Completion: {completion[0]} | Score: {completion[1]:.4f}")
+    avg = sum(scores) / len(scores)
+    print(f"{label} - Prompt: {prompt.strip()} | Average Score: {avg:.4f}")
+    for prompt, completion in examples.items():
+        print(f"Prompt: {prompt[0].strip()} | Completion: {completion[0]} | Score: {completion[1]:.4f}")
     return avg
 
 metadata = {}
